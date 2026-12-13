@@ -637,17 +637,28 @@ def obtener_pesos(payload: Dict[str, Any], activos: List[str]) -> np.ndarray:
     if len(pesos_recibidos) != len(activos):
         raise HTTPException(status_code=400, detail="La cantidad de pesos debe coincidir con la cantidad de activos.")
 
-    pesos = np.array(pesos_recibidos, dtype=float)
+    try:
+        pesos = [float(peso) for peso in pesos_recibidos]
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(
+            status_code=400, detail="El campo 'pesos' debe ser una lista de números finitos."
+        ) from None
 
-    if np.any(pesos < 0):
+    if not all(math.isfinite(peso) for peso in pesos):
+        raise HTTPException(
+            status_code=400, detail="El campo 'pesos' debe ser una lista de números finitos."
+        )
+
+    if min(pesos) < 0:
         raise HTTPException(status_code=400, detail="Los pesos no pueden ser negativos.")
 
-    suma_pesos = pesos.sum()
-
-    if suma_pesos <= 0:
+    peso_maximo = max(pesos)
+    if peso_maximo == 0:
         raise HTTPException(status_code=400, detail="La suma de los pesos debe ser mayor que cero.")
 
-    return pesos / suma_pesos
+    pesos_escalados = [peso / peso_maximo for peso in pesos]
+    suma_pesos = math.fsum(pesos_escalados)
+    return np.array([peso / suma_pesos for peso in pesos_escalados])
 
 
 def generar_explicacion(
@@ -687,12 +698,11 @@ def generar_explicacion(
 def calcular_metricas_financieras(payload: Dict[str, Any]) -> Dict[str, Any]:
     activos = limpiar_tickers(payload.get("activos", []))
     periodo = str(payload.get("periodo", "2y"))
+    pesos = obtener_pesos(payload, activos)
 
     resultado_precios = obtener_precios(activos, periodo)
     precios = resultado_precios["precios"]
     fuentes_utilizadas = resultado_precios["fuentes_utilizadas"]
-
-    pesos = obtener_pesos(payload, activos)
 
     # Retornos logarítmicos diarios.
     # Se usan para calcular rentabilidad, volatilidad, VaR, CVaR, correlación y Sharpe.
